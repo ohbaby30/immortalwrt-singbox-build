@@ -1,26 +1,26 @@
 {
-  "tag_name": "20261108.42416339748.1-1",
-  "display_version": "26.11.8-1 · 上游 26.11.3-1",
-  "html_url": "https://github.com/ohbaby30/immortalwrt-singbox-build/releases/tag/passwall2-20261108.42416339748.1-1",
+  "tag_name": "20261122.44958923117.1-1",
+  "display_version": "26.11.22-1 · 上游 26.11.11-1",
+  "html_url": "https://github.com/ohbaby30/immortalwrt-singbox-build/releases/tag/passwall2-20261122.44958923117.1-1",
   "assets": [
     {
-      "name": "luci-app-passwall2-20261108.42416339748.1-r1.apk",
-      "size": 374814,
-      "digest": "sha256:cc703ce78eb3e39adee772fa2c572085a022199eb59755c2237fbda28e2a7cba",
-      "browser_download_url": "https://github.com/ohbaby30/immortalwrt-singbox-build/releases/download/passwall2-20261108.42416339748.1-1/luci-app-passwall2-20261108.42416339748.1-r1.apk"
+      "name": "luci-app-passwall2-20261122.44958923117.1-r1.apk",
+      "size": 382821,
+      "digest": "sha256:3dbb92df1012e140c5848fb184c09b66adef705575f623a3376677805d7ccb91",
+      "browser_download_url": "https://github.com/ohbaby30/immortalwrt-singbox-build/releases/download/passwall2-20261122.44958923117.1-1/luci-app-passwall2-20261122.44958923117.1-r1.apk"
     },
     {
-      "name": "luci-i18n-passwall2-zh-cn-20261108.42416339748.1.apk",
-      "size": 21689,
-      "digest": "sha256:6cc50d672b9433e8904203a676fa6dbd919db897a45613b1e854b78bf78c94d9",
-      "browser_download_url": "https://github.com/ohbaby30/immortalwrt-singbox-build/releases/download/passwall2-20261108.42416339748.1-1/luci-i18n-passwall2-zh-cn-20261108.42416339748.1.apk"
+      "name": "luci-i18n-passwall2-zh-cn-20261122.44958923117.1.apk",
+      "size": 21755,
+      "digest": "sha256:2ff6639b70eed6af25de372a7ce5e7dac4d81fd8aaa088ae1cfd85fd934b63aa",
+      "browser_download_url": "https://github.com/ohbaby30/immortalwrt-singbox-build/releases/download/passwall2-20261122.44958923117.1-1/luci-i18n-passwall2-zh-cn-20261122.44958923117.1.apk"
     }
   ],
   "build": {
     "repository": "ohbaby30/immortalwrt-singbox-build",
-    "run_id": 42416339748,
+    "run_id": 44958923117,
     "run_attempt": 1,
-    "upstream_commit": "7d6b5bc75185956c8cbed7a6c8c07065a04d5059",
-    "upstream_version": "26.11.3-1"
+    "upstream_commit": "7d6bae5bdd164abfdae5a34e85af3774f7481497",
+    "upstream_version": "26.11.11-1"
   }
 }
