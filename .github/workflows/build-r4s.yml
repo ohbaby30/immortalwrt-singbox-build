@@ -91,6 +91,13 @@ jobs:
         run: |
           git clone -b "${{ inputs.branch || 'master' }}" --single-branch --filter=blob:none https://github.com/immortalwrt/immortalwrt immortalwrt
 
+      - name: Leave minimum DNS cache TTL unset
+        working-directory: immortalwrt
+        run: |
+          dhcp_config=package/network/services/dnsmasq/files/dhcp.conf
+          sed -E '/^[[:space:]]*option[[:space:]]+min_cache_ttl([[:space:]]|$)/d' "$dhcp_config" > "$dhcp_config.tmp"
+          mv "$dhcp_config.tmp" "$dhcp_config"
+
       - name: Add custom feeds
         working-directory: immortalwrt
         run: |
