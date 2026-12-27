@@ -1,16 +1,48 @@
 #!/bin/sh
 
+# Skip on sysupgrade with preserved settings so existing root password and
+# custom LAN/system/DHCP settings are never overwritten.
+if [ "$(uci -q get system.@system[0].custom_defaults_applied)" = "1" ]; then
+	exit 0
+fi
+
+has_custom_config=0
+if [ -r /etc/shadow ] && grep -q '^root:\$' /etc/shadow; then
+	has_custom_config=1
+fi
+
+current_ip="$(uci -q get network.lan.ipaddr)"
+case "$current_ip" in
+	""|192.168.1.1|192.168.1.1/*) ;;
+	*) has_custom_config=1 ;;
+esac
+
+current_host="$(uci -q get system.@system[0].hostname)"
+case "$current_host" in
+	""|ImmortalWrt|OpenWrt) ;;
+	*) has_custom_config=1 ;;
+esac
+
+if [ "$has_custom_config" = "1" ]; then
+	uci set system.@system[0].custom_defaults_applied='1'
+	uci commit system
+	exit 0
+fi
+
 uci set network.lan.ipaddr='192.168.50.254/24'
 uci commit network
 
 uci set system.@system[0].zonename='Asia/Shanghai'
 uci set system.@system[0].timezone='CST-8'
 uci set system.@system[0].hostname='OWrt'
+uci set system.@system[0].custom_defaults_applied='1'
 uci commit system
 
 uci set dhcp.lan.ignore='1'
 uci commit dhcp
 
-sed -i 's#^root:[^:]*:#root::#' /etc/shadow
+if [ -w /etc/shadow ] && ! grep -q '^root:\$' /etc/shadow; then
+	sed -i 's#^root:[^:]*:#root::#' /etc/shadow
+fi
 
 exit 0

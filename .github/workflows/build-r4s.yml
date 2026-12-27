@@ -75,21 +75,23 @@ jobs:
           large-packages: true
           swap-storage: false
 
+      - name: Install build dependencies
+        run: |
+          sudo bash -c 'bash <(curl -fsSL https://build-scripts.immortalwrt.org/init_build_environment.sh)'
+
+      - name: Clone ImmortalWrt
+        env:
+          IMMORTALWRT_BRANCH: ${{ inputs.branch || 'master' }}
+        run: |
+          git clone -b "$IMMORTALWRT_BRANCH" --single-branch --filter=blob:none https://github.com/immortalwrt/immortalwrt immortalwrt
+
       - name: Restore ccache
         uses: actions/cache@v5
         with:
-          path: ~/.ccache
-          key: ccache-${{ github.job }}-${{ inputs.branch || 'master' }}-${{ github.run_number }}
+          path: immortalwrt/.ccache
+          key: ccache-r4s-${{ inputs.branch || 'master' }}-${{ github.run_number }}-${{ github.run_attempt }}
           restore-keys: |
-            ccache-${{ github.job }}-${{ inputs.branch || 'master' }}-
-
-      - name: Install build dependencies
-        run: |
-          sudo bash -c 'bash <(curl -s https://build-scripts.immortalwrt.org/init_build_environment.sh)'
-
-      - name: Clone ImmortalWrt
-        run: |
-          git clone -b "${{ inputs.branch || 'master' }}" --single-branch --filter=blob:none https://github.com/immortalwrt/immortalwrt immortalwrt
+            ccache-r4s-${{ inputs.branch || 'master' }}-
 
       - name: Leave minimum DNS cache TTL unset
         working-directory: immortalwrt
@@ -135,8 +137,10 @@ jobs:
           fi
 
       - name: Load config
+        env:
+          CONFIG_FILE: ${{ inputs.config || 'configs/r4s.config' }}
         run: |
-          cp "${{ inputs.config || 'configs/r4s.config' }}" immortalwrt/.config
+          cp -- "$CONFIG_FILE" immortalwrt/.config
 
       - name: Make defconfig
         working-directory: immortalwrt
@@ -146,8 +150,9 @@ jobs:
       - name: Validate requested packages
         working-directory: immortalwrt
         env:
-          REQUESTED_CONFIG: ../${{ inputs.config || 'configs/r4s.config' }}
+          CONFIG_FILE: ${{ inputs.config || 'configs/r4s.config' }}
         run: |
+          REQUESTED_CONFIG="../$CONFIG_FILE"
           missing=0
           while IFS= read -r symbol; do
             if ! grep -qxF "$symbol" .config; then
@@ -176,18 +181,17 @@ jobs:
       - name: Setup ccache
         working-directory: immortalwrt
         run: |
-          sudo apt-get install -y ccache
-          mkdir -p ~/.ccache
-          ccache -M 2G
-          echo "CCACHE_DIR=~/.ccache" >> "$GITHUB_ENV"
+          command -v ccache >/dev/null 2>&1 || sudo apt-get install -y ccache
+          mkdir -p "$PWD/.ccache"
+          CCACHE_DIR="$PWD/.ccache" ccache -M 1.5G
+          CCACHE_DIR="$PWD/.ccache" ccache -z
+          echo "CCACHE_DIR=$PWD/.ccache" >> "$GITHUB_ENV"
 
       - name: Compile firmware
         working-directory: immortalwrt
-        env:
-          USE_CCACHE: "1"
-          CCACHE_DIR: "~/.ccache"
         run: |
           make -j"$(nproc)" V=s
+          ccache -s || true
 
       - name: Collect firmware and Passwall2 apks
         run: |
@@ -214,10 +218,13 @@ jobs:
       - name: Delete old R4S SingBox releases
         uses: actions/github-script@v8
         if: success()
+        env:
+          IMMORTALWRT_BRANCH: ${{ inputs.branch || 'master' }}
+          RELEASE_SUFFIX: ${{ steps.release-suffix.outputs.release_suffix }}
         with:
           script: |
-            const currentTag = 'immortalwrt-r4s-singbox-${{ inputs.branch || 'master' }}-${{ steps.release-suffix.outputs.release_suffix }}';
             const prefix = 'immortalwrt-r4s-singbox-';
+            const currentTag = `${prefix}${process.env.IMMORTALWRT_BRANCH}-${process.env.RELEASE_SUFFIX}`;
             const releases = await github.paginate(github.rest.repos.listReleases, {
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -257,3 +264,4 @@ jobs:
             artifact/SHA256SUMS
           if-no-files-found: warn
           retention-days: 7
+          compression-level: 0
