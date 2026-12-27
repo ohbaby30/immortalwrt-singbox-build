@@ -1,5 +1,5 @@
 // Called by actions/github-script after a successful default x86_64 build.
-// APKs live in immutable Releases; the common JSON changes in one Git ref update.
+// APKs live in versioned Releases; the common JSON changes in one Git ref update.
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -7,6 +7,8 @@ const {checkRelease} = require('./release-guard.cjs');
 
 const branch = 'passwall2-update';
 const manifestPath = 'passwall2-release-api.json';
+const retentionRepo = 'ohbaby30/immortalwrt-singbox-build';
+const keepVersions = 3;
 
 function compareVersions(left, right) {
   const parse = (value) => {
@@ -83,6 +85,74 @@ async function advancePointer(github, repo, manifest, core) {
   throw new Error('Could not update manifest after five attempts; previous pointer remains valid');
 }
 
+function apkNames(version) {
+  return [`luci-app-passwall2-${version}-r1.apk`, `luci-i18n-passwall2-zh-cn-${version}.apk`];
+}
+
+function buildSource(repository, run, attempt) {
+  return `Built from ${repository}, Actions run ${run}, attempt ${attempt}.`;
+}
+
+// A prefix alone is insufficient: only count complete pairs from this publisher.
+function managedVersion(release) {
+  const match = /^passwall2-(\d{8}\.([1-9]\d*)\.([1-9]\d*))-1$/.exec(release.tag_name);
+  if (!match || release.draft !== false || release.prerelease !== false || release.immutable ||
+      !release.published_at || !/^[0-9a-f]{40}$/.test(release.target_commitish)) return null;
+  const [, version, run, attempt] = match;
+  if (release.body?.split(/\r?\n/, 1)[0] !== buildSource(retentionRepo, run, attempt) ||
+      release.assets?.length !== 2) return null;
+  for (const name of apkNames(version)) {
+    const asset = release.assets.find(a => a.name === name);
+    if (!asset || asset.state !== 'uploaded' || !Number.isSafeInteger(asset.size) || asset.size <= 0 ||
+        !/^sha256:[0-9a-f]{64}$/.test(asset.digest)) return null;
+  }
+  return `${version}-1`;
+}
+
+async function pruneReleases(github, repo, manifest, core) {
+  if (`${repo.owner}/${repo.repo}` !== retentionRepo) return;
+  const {repos, git} = github.rest;
+  const releases = await github.paginate(repos.listReleases, {...repo, per_page: 100});
+  const byVersion = new Map();
+  for (const release of releases) {
+    const version = managedVersion(release);
+    if (version) byVersion.set(version, release);
+  }
+  const versions = [...byVersion.keys()].sort((a, b) => compareVersions(b, a));
+  if (versions.length <= keepVersions) return;
+  if (versions[0] !== manifest.tag_name) {
+    core.warning('PassWall2 release list and update version differ. Skipping cleanup.');
+    return;
+  }
+
+  for (const version of versions.slice(keepVersions).reverse()) {
+    const old = byVersion.get(version);
+    const params = {...repo, release_id: old.id};
+    const live = (await repos.getRelease(params)).data;
+    if (managedVersion(live) !== version || live.target_commitish !== old.target_commitish) {
+      throw new Error(`PassWall2 release changed during cleanup: ${old.tag_name}`);
+    }
+    const tag = {...repo, ref: `tags/${old.tag_name}`};
+    const verifyTag = async () => {
+      const {object} = (await git.getRef(tag)).data;
+      if (object.type !== 'commit' || object.sha !== old.target_commitish) {
+        throw new Error(`Unexpected PassWall2 tag target: ${old.tag_name}`);
+      }
+    };
+    await verifyTag();
+    // A different workflow or manual rollback can move the pointer mid-cleanup.
+    const current = await readPointer(github, repo);
+    if (!current || JSON.stringify(current.manifest) !== JSON.stringify(manifest)) {
+      core.warning('PassWall2 update pointer changed. Stopping cleanup.');
+      return;
+    }
+    await repos.deleteRelease(params);
+    await verifyTag();
+    await git.deleteRef(tag);
+    core.info(`Removed old PassWall2 release and tag: ${old.tag_name}`);
+  }
+}
+
 async function publish({github, context, core, directory = 'artifact'}) {
   const repo = {owner: context.repo.owner, repo: context.repo.repo};
   const repository = `${repo.owner}/${repo.repo}`;
@@ -95,10 +165,7 @@ async function publish({github, context, core, directory = 'artifact'}) {
       meta.package_version !== `${meta.version}-r1` || !Array.isArray(meta.assets) || meta.assets.length !== 2) {
     throw new Error('Invalid build metadata');
   }
-  const expected = [
-    `luci-app-passwall2-${meta.package_version}.apk`,
-    `luci-i18n-passwall2-zh-cn-${meta.version}.apk`,
-  ];
+  const expected = apkNames(meta.version);
   for (const [i, asset] of meta.assets.entries()) {
     if (asset.name !== expected[i]) throw new Error('Unexpected APK filename');
     const data = fs.readFileSync(path.join(directory, asset.name));
@@ -121,7 +188,7 @@ async function publish({github, context, core, directory = 'artifact'}) {
     if (error.status !== 404) throw error;
     release = (await github.rest.repos.createRelease({...repo, tag_name: tag,
       target_commitish: context.sha, name: `PassWall2 ${meta.display_version}`,
-      body: `Built from ${repository}, Actions run ${meta.run_id}, attempt ${meta.run_attempt}.\n` +
+      body: buildSource(repository, meta.run_id, meta.run_attempt) + '\n' +
         `Upstream source: ${meta.upstream_commit}\nUpstream version: ${meta.upstream_version}\n` +
         'Universal LuCI APK and Simplified Chinese translation. Firmware is published separately.',
       draft: true, prerelease: false, make_latest: 'false',
@@ -168,8 +235,9 @@ async function publish({github, context, core, directory = 'artifact'}) {
     build: {repository, run_id: meta.run_id, run_attempt: meta.run_attempt,
       upstream_commit: meta.upstream_commit, upstream_version: meta.upstream_version}};
   await checkRelease({github, context, tag, published: true});
-  await advancePointer(github, repo, manifest, core);
+  const updated = await advancePointer(github, repo, manifest, core);
   core.info(`Update source: https://raw.githubusercontent.com/${repository}/${branch}/${manifestPath}`);
+  if (updated) await pruneReleases(github, repo, manifest, core);
 }
 
 module.exports = {publish, compareVersions, advancePointer};
