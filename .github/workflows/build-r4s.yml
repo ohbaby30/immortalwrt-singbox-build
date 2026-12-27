@@ -26,6 +26,7 @@ jobs:
 
     steps:
       - name: Checkout build config
+        id: checkout
         uses: actions/checkout@v6
         with:
           persist-credentials: false
@@ -203,11 +204,28 @@ jobs:
             --destination artifact
           cd artifact && sha256sum *.img.gz > SHA256SUMS && cd ..
 
+      - name: Check firmware release commit
+        id: firmware
+        uses: actions/github-script@v8
+        env:
+          CHECKOUT_SHA: ${{ steps.checkout.outputs.commit }}
+          FIRMWARE_TAG: immortalwrt-r4s-singbox-${{ inputs.branch || 'master' }}-${{ steps.release-suffix.outputs.release_suffix }}
+        with:
+          script: |
+            if (process.env.CHECKOUT_SHA !== context.sha) {
+              throw new Error(`Checkout ${process.env.CHECKOUT_SHA} differs from build ${context.sha}`);
+            }
+            const {checkRelease} = require('./scripts/release-guard.cjs');
+            const tag = process.env.FIRMWARE_TAG;
+            await checkRelease({github, context, tag});
+            core.setOutput('tag', tag);
+
       - name: Upload firmware to release
         uses: softprops/action-gh-release@v3
         if: success()
         with:
-          tag_name: immortalwrt-r4s-singbox-${{ inputs.branch || 'master' }}-${{ steps.release-suffix.outputs.release_suffix }}
+          tag_name: ${{ steps.firmware.outputs.tag }}
+          target_commitish: ${{ github.sha }}
           name: ImmortalWrt R4S SingBox ${{ inputs.branch || 'master' }} build ${{ steps.release-suffix.outputs.release_suffix }}
           files: |
             artifact/immortalwrt-rockchip-armv8-friendlyarm_nanopi-r4s-squashfs-sysupgrade.img.gz
@@ -215,16 +233,24 @@ jobs:
           fail_on_unmatched_files: true
           make_latest: true
 
+      - name: Verify published firmware tag
+        uses: actions/github-script@v8
+        env:
+          FIRMWARE_TAG: ${{ steps.firmware.outputs.tag }}
+        with:
+          script: |
+            const {checkRelease} = require('./scripts/release-guard.cjs');
+            await checkRelease({github, context, tag: process.env.FIRMWARE_TAG, published: true});
+
       - name: Delete old R4S SingBox releases
         uses: actions/github-script@v8
         if: success()
         env:
-          IMMORTALWRT_BRANCH: ${{ inputs.branch || 'master' }}
-          RELEASE_SUFFIX: ${{ steps.release-suffix.outputs.release_suffix }}
+          FIRMWARE_TAG: ${{ steps.firmware.outputs.tag }}
         with:
           script: |
             const prefix = 'immortalwrt-r4s-singbox-';
-            const currentTag = `${prefix}${process.env.IMMORTALWRT_BRANCH}-${process.env.RELEASE_SUFFIX}`;
+            const currentTag = process.env.FIRMWARE_TAG;
             const releases = await github.paginate(github.rest.repos.listReleases, {
               owner: context.repo.owner,
               repo: context.repo.repo,

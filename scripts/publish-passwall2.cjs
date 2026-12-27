@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const {checkRelease} = require('./release-guard.cjs');
 
 const branch = 'passwall2-update';
 const manifestPath = 'passwall2-release-api.json';
@@ -112,6 +113,7 @@ async function publish({github, context, core, directory = 'artifact'}) {
   }
   // This tag prefix is deliberately outside the existing firmware cleanup prefixes.
   const tag = `passwall2-${meta.tag_name}`;
+  await checkRelease({github, context, tag});
   let release;
   try {
     release = (await github.rest.repos.getReleaseByTag({...repo, tag})).data;
@@ -146,8 +148,9 @@ async function publish({github, context, core, directory = 'artifact'}) {
     }
   }
   if (release.draft) {
+    await checkRelease({github, context, tag});
     release = (await github.rest.repos.updateRelease({...repo, release_id: release.id,
-      draft: false, make_latest: 'false',
+      draft: false, make_latest: 'false', target_commitish: context.sha,
     })).data;
   }
   release = (await github.rest.repos.getRelease({...repo, release_id: release.id})).data;
@@ -164,6 +167,7 @@ async function publish({github, context, core, directory = 'artifact'}) {
   const manifest = {tag_name: meta.tag_name, display_version: meta.display_version, html_url: release.html_url, assets,
     build: {repository, run_id: meta.run_id, run_attempt: meta.run_attempt,
       upstream_commit: meta.upstream_commit, upstream_version: meta.upstream_version}};
+  await checkRelease({github, context, tag, published: true});
   await advancePointer(github, repo, manifest, core);
   core.info(`Update source: https://raw.githubusercontent.com/${repository}/${branch}/${manifestPath}`);
 }
