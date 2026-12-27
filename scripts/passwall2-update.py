@@ -89,24 +89,47 @@ end
         "\t\tlocal_version = get_display_version(), remote_version = release.display_version or remote_version, html_url = release.html_url,",
     )
     view = viewfile.read_text()
-    if view.count("api.get_version()") != 1:
-        raise ValueError("Upstream version display template changed")
-    # Keep metadata plain text; color only the upstream suffix in the local UI.
-    view = replace_once(view, r"^local com = self.com$", '''local com = self.com
+    palette = '''    local month_colors = {
+        "#ED174C", "#E000A3", "#803DE8", "#008F68",
+        "#548E00", "#008DA8", "#0068ED", "#4140E8",
+        "#AA7900", "#E65400", "#BF4126", "#AB22CE"
+    }
+'''
+    if view.count("api.get_version()") == 1 and 'key="<%=api.appname%>"' not in view:
+        # Keep metadata plain text; color only the upstream suffix in the local UI.
+        view = replace_once(view, r"^local com = self.com$", '''local com = self.com
 local xml = require "luci.xml"
 local display_version = api.get_display_version()
 local build_version, upstream_version = display_version:match("^(.-) · (上游 %d+%.%d+%.%d+%-%d+)$")
 local version_html = xml.pcdata(display_version)
 if build_version then
-    local month_colors = {
-        "#ED174C", "#E000A3", "#803DE8", "#008F68",
-        "#548E00", "#008DA8", "#0068ED", "#4140E8",
-        "#AA7900", "#E65400", "#BF4126", "#AB22CE"
-    }
-    local color = month_colors[tonumber(os.date("%m"))] or "#ED174C"
+''' + palette + '''    local color = month_colors[tonumber(os.date("%m"))] or "#ED174C"
     version_html = xml.pcdata(build_version) .. ' · <span style="color: ' .. color .. '">' .. xml.pcdata(upstream_version) .. '</span>'
 end''')
-    view = view.replace("api.get_version()", "version_html")
+        view = view.replace("api.get_version()", "version_html")
+    elif "api.get_version()" not in view and view.count('class="com_version" key="<%=api.appname%>"') == 1:
+        # Keep the asynchronous endpoint numeric. Decorate only this APK's exact
+        # version, so a stale template cannot mislabel a newer installation.
+        controller = (source / "luasrc/controller/passwall2.lua").read_text()
+        if not re.search(r"^function app_version\(\)\s+http_write_json_ok\(api.get_version\(\)\)\s+end$", controller, re.M):
+            raise ValueError("Upstream asynchronous version endpoint changed")
+        view = replace_once(view, r"^local com = self.com$", "local com = self.com\n" + palette)
+        assignment = re.compile(
+            r'^[ \t]*coms\[i\]\.textContent = \(x && x.status == 200 && result && result.code == 1 && result.data\)'
+            r'\s+\? result.data : "<%=translate\("Null"\)%>";$', re.M)
+        matches = assignment.findall(view)
+        if len(matches) != 1:
+            raise ValueError("Upstream asynchronous version callback changed")
+        view = view.replace(matches[0], matches[0] + f'''
+                    if (key === appname && coms[i].textContent === "{version}-1") {{
+                        const suffix = document.createElement("span");
+                        suffix.style.color = '<%=month_colors[tonumber(os.date("%m"))] or "#ED174C"%>';
+                        suffix.textContent = "上游 {upstream_version}";
+                        coms[i].textContent = "{build_date}-{build_number} · ";
+                        coms[i].appendChild(suffix);
+                    }}''')
+    else:
+        raise ValueError("Upstream version display template changed")
     metadata = {
         "repository": repository, "version": version, "tag_name": f"{version}-1",
         "package_version": f"{version}-r1", "update_url": url,
