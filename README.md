@@ -5,7 +5,7 @@
 
 基于 GitHub Actions 自动构建的 ImmortalWrt `master` 固件仓库，面向 **x86_64（EFI）** 与 **FriendlyARM NanoPi R4S** 两个目标平台，预集成 **PassWall2 + Sing-box 基础核心**，并提供独立的 PassWall2 在线更新源与多版本回退支持。
 
-如需使用 **Xray 核心** 方案，请前往关联仓库：[ohbaby30/immortalwrt-Build](https://github.com/ohbaby30/immortalwrt-Build)（目标平台、默认网络配置与发布校验机制与本仓库保持一致）。
+如需使用 **Xray 核心** 方案，请前往关联仓库：[ohbaby30/immortalwrt-Build](https://github.com/ohbaby30/immortalwrt-Build)（目标平台、默认网络配置与发布校验机制与本仓库保持一致）。PassWall2 升级后如需安全同步新版默认配置并保留个人设置，可配合使用配套工具：[ohbaby30/pw2-sync](https://github.com/ohbaby30/pw2-sync)。
 
 ## 构建目标
 
@@ -66,6 +66,7 @@ passwd root
 
 - **三版保留策略**：新版发布并验证在线更新清单后，按构建版本号保留最新三版（每版含主包与中文包）；第四版及更早的插件 Release、附件与对应标签会自动清理，旧下载链接随之失效。如需长期归档，请提前下载保存两个 APK。
 - **版本显示格式**：采用“构建日期-当天构建序号 · 上游 官方版本”格式（例如 `26.10.20-1 · 上游 26.10.1-2`），保持页面原有单行括号布局。
+- **升级后配置同步**：PassWall2 更新后如需同步新版默认配置并保留节点、订阅、分流与全局设置，可使用配套单文件同步脚本 [ohbaby30/pw2-sync](https://github.com/ohbaby30/pw2-sync)（支持三方合并、变更预览与失败自动回滚）。
 
 ## 致谢
 
