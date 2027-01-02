@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate Python scripts
+        run: python3 -B -m py_compile scripts/passwall2-update.py
+
+      - name: Validate Node.js scripts
+        run: |
+          node --check scripts/publish-passwall2.cjs
+          node --check scripts/release-guard.cjs
+
+      - name: Validate uci-defaults shell scripts
+        run: |
+          sh -n files-x86_64/etc/uci-defaults/99-custom-defaults
+          sh -n files-r4s/etc/uci-defaults/99-custom-defaults
